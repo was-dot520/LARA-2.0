@@ -46,7 +46,9 @@ def load_dataset(tokenizer):
     if not DATA_FILE.is_file():
         raise FileNotFoundError(DATA_FILE)
 
-    text = DATA_FILE.read_text(encoding="utf-8")
+    text = DATA_FILE.read_text(
+        encoding="utf-8"
+    )
 
     if not text.strip():
         raise ValueError("Dataset is empty")
@@ -54,7 +56,9 @@ def load_dataset(tokenizer):
     token_ids = tokenizer.encode(text)
 
     if len(token_ids) < 3:
-        raise ValueError("Not enough training tokens")
+        raise ValueError(
+            "Not enough training tokens"
+        )
 
     sequences = []
 
@@ -71,7 +75,9 @@ def load_dataset(tokenizer):
             sequences.append(chunk)
 
     if not sequences:
-        raise ValueError("No training sequences created")
+        raise ValueError(
+            "No training sequences created"
+        )
 
     return sequences
 
@@ -81,7 +87,9 @@ def load_dataset(tokenizer):
 # ==========================================
 
 def create_batch(batch, pad_id):
-    max_length = max(len(item) for item in batch)
+    max_length = max(
+        len(item) for item in batch
+    )
 
     inputs = torch.full(
         (len(batch), max_length - 1),
@@ -105,6 +113,7 @@ def create_batch(batch, pad_id):
 
         inputs[index, :length] = sequence[:-1]
         labels[index, :length] = sequence[1:]
+
         attention_mask[index, :length] = True
 
     return inputs, labels, attention_mask
@@ -114,7 +123,12 @@ def create_batch(batch, pad_id):
 # CHECKPOINT
 # ==========================================
 
-def save_checkpoint(model, optimizer, epoch, loss):
+def save_checkpoint(
+    model,
+    optimizer,
+    epoch,
+    loss
+):
     CHECKPOINT_DIR.mkdir(
         parents=True,
         exist_ok=True
@@ -229,7 +243,9 @@ def main():
                     "Sequence exceeds max_seq_len"
                 )
 
-            optimizer.zero_grad(set_to_none=True)
+            optimizer.zero_grad(
+                set_to_none=True
+            )
 
             output = model(
                 input_ids=inputs,
@@ -240,7 +256,9 @@ def main():
             loss = output["loss"]
 
             if loss is None or not torch.isfinite(loss):
-                raise RuntimeError("Invalid training loss")
+                raise RuntimeError(
+                    "Invalid training loss"
+                )
 
             loss.backward()
 
@@ -253,6 +271,11 @@ def main():
 
             total_loss += loss.item()
             steps += 1
+
+        if steps == 0:
+            raise RuntimeError(
+                "No training steps were completed"
+            )
 
         average_loss = total_loss / steps
 
