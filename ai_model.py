@@ -387,50 +387,36 @@ class LaraModel(nn.Module):
 
         if input_ids.size(1) > self.config.max_seq_len:
             raise ValueError(
-                f"Sequence length {input_ids.size(1)} "
-                f"exceeds maximum {self.config.max_seq_len}"
+                "Sequence exceeds max_seq_len"
             )
 
         if attention_mask is not None:
             if attention_mask.shape != input_ids.shape:
                 raise ValueError(
-                    "attention_mask must have the same shape "
-                    "as input_ids"
+                    "attention_mask must match input_ids"
                 )
 
         if labels is not None:
             if labels.shape != input_ids.shape:
                 raise ValueError(
-                    "labels must have the same shape "
-                    "as input_ids"
+                    "labels must match input_ids"
                 )
 
         x = self.token_embedding(input_ids)
-
         x = self.embedding_dropout(x)
 
         for layer in self.layers:
-            x = layer(
-                x,
-                attention_mask
-            )
+            x = layer(x, attention_mask)
 
         x = self.final_norm(x)
-
         logits = self.lm_head(x)
 
         loss = None
 
         if labels is not None:
-            shift_logits = logits[:, :-1, :].contiguous()
-            shift_labels = labels[:, 1:].contiguous()
-
             loss = F.cross_entropy(
-                shift_logits.view(
-                    -1,
-                    self.config.vocab_size
-                ),
-                shift_labels.view(-1),
+                logits.reshape(-1, self.config.vocab_size),
+                labels.reshape(-1),
                 ignore_index=-100
             )
 
