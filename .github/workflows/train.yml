@@ -3,22 +3,14 @@ name: LARA 2.0 Training
 
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - "train.py"
-      - "ai_model.py"
-      - "ai_tokenizer.py"
-      - "dataset.txt"
-      - ".github/workflows/train.yml"
 
 jobs:
   train:
     runs-on: ubuntu-latest
-
     timeout-minutes: 120
 
     steps:
-      - name: Download repository
+      - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Setup Python
@@ -31,10 +23,10 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Train LARA 2.0
+      - name: Train LARA
         run: python train.py
 
-      - name: Save trained model
+      - name: Upload model
         uses: actions/upload-artifact@v4
         with:
           name: lara-2-model
