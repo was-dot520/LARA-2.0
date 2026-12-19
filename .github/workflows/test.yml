@@ -25,6 +25,9 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
+      - name: Check Python syntax
+        run: python -m py_compile ai_model.py ai_tokenizer.py train.py generate.py
+
       - name: Test model
         run: python test_model.py
 
