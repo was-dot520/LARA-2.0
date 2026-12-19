@@ -1,5 +1,4 @@
 
-import math
 from dataclasses import dataclass
 
 import torch
@@ -22,6 +21,21 @@ class LaraConfig:
     rope_theta: float = 10000.0
 
     def __post_init__(self):
+        if self.vocab_size <= 0:
+            raise ValueError("vocab_size must be positive")
+
+        if self.d_model <= 0:
+            raise ValueError("d_model must be positive")
+
+        if self.n_layers <= 0:
+            raise ValueError("n_layers must be positive")
+
+        if self.n_heads <= 0:
+            raise ValueError("n_heads must be positive")
+
+        if self.max_seq_len <= 0:
+            raise ValueError("max_seq_len must be positive")
+
         if self.d_model % self.n_heads != 0:
             raise ValueError(
                 "d_model must be divisible by n_heads"
@@ -46,7 +60,6 @@ class RMSNorm(nn.Module):
 
     def forward(self, x):
         dtype = x.dtype
-
         x = x.float()
 
         variance = x.pow(2).mean(
@@ -58,9 +71,7 @@ class RMSNorm(nn.Module):
             variance + self.eps
         )
 
-        return (
-            self.weight * x.to(dtype)
-        )
+        return self.weight * x.to(dtype)
 
 
 # ==========================================
@@ -333,7 +344,6 @@ class LaraModel(nn.Module):
 
         self.apply(self._initialize_weights)
 
-        # Shared input and output embeddings
         self.lm_head = nn.Linear(
             self.config.d_model,
             self.config.vocab_size,
@@ -365,6 +375,36 @@ class LaraModel(nn.Module):
         attention_mask=None,
         labels=None
     ):
+        if input_ids.ndim != 2:
+            raise ValueError(
+                "input_ids must have shape [batch, sequence]"
+            )
+
+        if input_ids.size(1) == 0:
+            raise ValueError(
+                "input_ids cannot be empty"
+            )
+
+        if input_ids.size(1) > self.config.max_seq_len:
+            raise ValueError(
+                f"Sequence length {input_ids.size(1)} "
+                f"exceeds maximum {self.config.max_seq_len}"
+            )
+
+        if attention_mask is not None:
+            if attention_mask.shape != input_ids.shape:
+                raise ValueError(
+                    "attention_mask must have the same shape "
+                    "as input_ids"
+                )
+
+        if labels is not None:
+            if labels.shape != input_ids.shape:
+                raise ValueError(
+                    "labels must have the same shape "
+                    "as input_ids"
+                )
+
         x = self.token_embedding(input_ids)
 
         x = self.embedding_dropout(x)
