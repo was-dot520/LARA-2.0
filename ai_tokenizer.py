@@ -1,13 +1,12 @@
 
+
 from pathlib import Path
 
-from tokenizers import (
-    Tokenizer,
-    models,
-    trainers,
-    pre_tokenizers,
-    decoders,
-)
+from tokenizers import Tokenizer
+from tokenizers.models import BPE
+from tokenizers.trainers import BpeTrainer
+from tokenizers.pre_tokenizers import ByteLevel
+from tokenizers.decoders import ByteLevel as ByteLevelDecoder
 
 
 class LaraTokenizer:
@@ -23,18 +22,14 @@ class LaraTokenizer:
 
     def __init__(self):
         self.tokenizer = Tokenizer(
-            models.BPE(unk_token="[UNK]")
+            BPE(unk_token="[UNK]")
         )
 
-        self.tokenizer.pre_tokenizer = (
-            pre_tokenizers.ByteLevel(
-                add_prefix_space=False
-            )
+        self.tokenizer.pre_tokenizer = ByteLevel(
+            add_prefix_space=False
         )
 
-        self.tokenizer.decoder = (
-            decoders.ByteLevel()
-        )
+        self.tokenizer.decoder = ByteLevelDecoder()
 
     def train(
         self,
@@ -46,33 +41,21 @@ class LaraTokenizer:
 
         for file in files:
             if not Path(file).is_file():
-                raise FileNotFoundError(
-                    f"Training file not found: {file}"
-                )
+                raise FileNotFoundError(file)
 
-        trainer = trainers.BpeTrainer(
+        trainer = BpeTrainer(
             vocab_size=vocab_size,
             min_frequency=min_frequency,
             special_tokens=self.SPECIAL_TOKENS,
-            initial_alphabet=(
-                pre_tokenizers.ByteLevel.alphabet()
-            ),
-            show_progress=True,
+            initial_alphabet=ByteLevel.alphabet(),
+            show_progress=True
         )
 
-        self.tokenizer.train(
-            files=files,
-            trainer=trainer
-        )
+        self.tokenizer.train(files, trainer)
 
         return self.get_vocab_size()
 
-    def encode(
-        self,
-        text,
-        add_bos=False,
-        add_eos=False
-    ):
+    def encode(self, text, add_bos=False, add_eos=False):
         ids = self.tokenizer.encode(text).ids
 
         if add_bos:
@@ -93,9 +76,7 @@ class LaraTokenizer:
         result = self.tokenizer.token_to_id(token)
 
         if result is None:
-            raise ValueError(
-                f"Unknown special token: {token}"
-            )
+            raise ValueError(f"Unknown special token: {token}")
 
         return result
 
