@@ -4,6 +4,10 @@ name: LARA 2.0 Chat Test
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+  actions: read
+
 jobs:
   chat-test:
     runs-on: ubuntu-latest
@@ -23,11 +27,32 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
+      - name: Find latest training run
+        id: training
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          RUN_ID=$(gh run list \
+            --workflow train.yml \
+            --status success \
+            --limit 1 \
+            --json databaseId \
+            --jq '.[0].databaseId')
+
+          if [ -z "$RUN_ID" ] || [ "$RUN_ID" = "null" ]; then
+            echo "No successful training run found!"
+            exit 1
+          fi
+
+          echo "run_id=$RUN_ID" >> "$GITHUB_OUTPUT"
+
       - name: Download trained model
-        uses: actions/download-artifact@v4
-        with:
-          name: lara-2-model
-          path: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "${{ steps.training.outputs.run_id }}" \
+            --name lara-2-model \
+            --dir .
 
       - name: Test LARA
         run: python test_chat.py
