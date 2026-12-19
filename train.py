@@ -1,7 +1,6 @@
 
-import json
-import random
 from pathlib import Path
+import random
 
 import torch
 from torch.utils.data import Dataset, DataLoader
@@ -14,15 +13,14 @@ from ai_tokenizer import LaraTokenizer
 # LARA 2.0 — TRAINING CONFIGURATION
 # ==========================================
 
-DATA_FILE = "dataset.txt"
-TOKENIZER_FILE = "lara_tokenizer.json"
+DATA_FILE = Path("dataset.txt")
+TOKENIZER_FILE = Path("lara_tokenizer.json")
 CHECKPOINT_DIR = Path("checkpoints")
 
 BATCH_SIZE = 2
 EPOCHS = 3
 LEARNING_RATE = 0.0001
 SEQUENCE_LENGTH = 128
-
 VOCAB_SIZE = 8000
 
 
@@ -31,38 +29,32 @@ VOCAB_SIZE = 8000
 # ==========================================
 
 class LaraDataset(Dataset):
-    def __init__(self, token_sequences):
-        self.sequences = token_sequences
+    def __init__(self, sequences):
+        self.sequences = sequences
 
     def __len__(self):
         return len(self.sequences)
 
     def __getitem__(self, index):
-        sequence = self.sequences[index]
-
         return torch.tensor(
-            sequence,
+            self.sequences[index],
             dtype=torch.long
         )
 
 
 def load_dataset(tokenizer):
-    path = Path(DATA_FILE)
+    if not DATA_FILE.is_file():
+        raise FileNotFoundError(DATA_FILE)
 
-    if not path.exists():
-        raise FileNotFoundError(
-            f"Dataset not found: {DATA_FILE}"
-        )
-
-    text = path.read_text(encoding="utf-8")
+    text = DATA_FILE.read_text(encoding="utf-8")
 
     if not text.strip():
         raise ValueError("Dataset is empty")
 
     token_ids = tokenizer.encode(text)
 
-    if len(token_ids) < 2:
-        raise ValueError("Not enough tokens")
+    if len(token_ids) < 3:
+        raise ValueError("Not enough training tokens")
 
     sequences = []
 
@@ -75,35 +67,69 @@ def load_dataset(tokenizer):
             start:start + SEQUENCE_LENGTH + 1
         ]
 
-        if len(chunk) >= 2:
+        if len(chunk) >= 3:
             sequences.append(chunk)
+
+    if not sequences:
+        raise ValueError("No training sequences created")
 
     return sequences
 
 
 # ==========================================
-# SAVE CHECKPOINT
+# BATCH PROCESSING
 # ==========================================
 
-def save_checkpoint(
-    model,
-    optimizer,
-    epoch,
-    loss
-):
+def create_batch(batch, pad_id):
+    max_length = max(len(item) for item in batch)
+
+    inputs = torch.full(
+        (len(batch), max_length - 1),
+        pad_id,
+        dtype=torch.long
+    )
+
+    labels = torch.full(
+        (len(batch), max_length - 1),
+        -100,
+        dtype=torch.long
+    )
+
+    attention_mask = torch.zeros(
+        (len(batch), max_length - 1),
+        dtype=torch.bool
+    )
+
+    for index, sequence in enumerate(batch):
+        length = len(sequence) - 1
+
+        inputs[index, :length] = sequence[:-1]
+        labels[index, :length] = sequence[1:]
+        attention_mask[index, :length] = True
+
+    return inputs, labels, attention_mask
+
+
+# ==========================================
+# CHECKPOINT
+# ==========================================
+
+def save_checkpoint(model, optimizer, epoch, loss):
     CHECKPOINT_DIR.mkdir(
         parents=True,
         exist_ok=True
     )
 
+    checkpoint = {
+        "epoch": epoch,
+        "model_state_dict": model.state_dict(),
+        "optimizer_state_dict": optimizer.state_dict(),
+        "loss": loss,
+        "config": model.config.__dict__,
+    }
+
     torch.save(
-        {
-            "epoch": epoch,
-            "model_state_dict": model.state_dict(),
-            "optimizer_state_dict": optimizer.state_dict(),
-            "loss": loss,
-            "config": model.config.__dict__,
-        },
+        checkpoint,
         CHECKPOINT_DIR / "lara_checkpoint.pt"
     )
 
@@ -121,12 +147,19 @@ def main():
         else "cpu"
     )
 
-    print("LARA 2.0 training")
+    print("================================")
+    print("LARA 2.0 TRAINING")
+    print("================================")
     print("Device:", device)
+
+    # Load or train tokenizer
 
     tokenizer = LaraTokenizer()
 
-    if not Path(TOKENIZER_FILE).exists():
+    if TOKENIZER_FILE.exists():
+        print("Loading tokenizer...")
+        tokenizer.load(TOKENIZER_FILE)
+    else:
         print("Training tokenizer...")
 
         tokenizer.train(
@@ -135,45 +168,34 @@ def main():
         )
 
         tokenizer.save(TOKENIZER_FILE)
-    else:
-        tokenizer.load(TOKENIZER_FILE)
 
-    actual_vocab_size = tokenizer.get_vocab_size()
+    vocab_size = tokenizer.get_vocab_size()
+    pad_id = tokenizer.token_id("[PAD]")
+
+    print("Vocabulary size:", vocab_size)
+
+    # Prepare dataset
 
     sequences = load_dataset(tokenizer)
 
     dataset = LaraDataset(sequences)
 
-    def collate_fn(batch):
-        max_length = max(len(item) for item in batch)
-
-        inputs = torch.full(
-            (len(batch), max_length - 1),
-            tokenizer.token_id("[PAD]"),
-            dtype=torch.long
-        )
-
-        labels = torch.full(
-            (len(batch), max_length - 1),
-            -100,
-            dtype=torch.long
-        )
-
-        for index, sequence in enumerate(batch):
-            inputs[index, :len(sequence) - 1] = sequence[:-1]
-            labels[index, :len(sequence) - 1] = sequence[1:]
-
-        return inputs, labels
-
     loader = DataLoader(
         dataset,
         batch_size=BATCH_SIZE,
         shuffle=True,
-        collate_fn=collate_fn
+        collate_fn=lambda batch: create_batch(
+            batch,
+            pad_id
+        )
     )
 
+    print("Training sequences:", len(dataset))
+
+    # Create model
+
     config = LaraConfig(
-        vocab_size=actual_vocab_size,
+        vocab_size=vocab_size,
         max_seq_len=SEQUENCE_LENGTH
     )
 
@@ -189,10 +211,7 @@ def main():
         model.count_parameters()
     )
 
-    print(
-        "Training sequences:",
-        len(dataset)
-    )
+    # Training loop
 
     for epoch in range(EPOCHS):
         model.train()
@@ -200,14 +219,21 @@ def main():
         total_loss = 0.0
         steps = 0
 
-        for input_ids, labels in loader:
-            input_ids = input_ids.to(device)
+        for inputs, labels, attention_mask in loader:
+            inputs = inputs.to(device)
             labels = labels.to(device)
+            attention_mask = attention_mask.to(device)
+
+            if inputs.size(1) > config.max_seq_len:
+                raise ValueError(
+                    "Sequence exceeds max_seq_len"
+                )
 
             optimizer.zero_grad(set_to_none=True)
 
             output = model(
-                input_ids,
+                input_ids=inputs,
+                attention_mask=attention_mask,
                 labels=labels
             )
 
@@ -228,11 +254,11 @@ def main():
             total_loss += loss.item()
             steps += 1
 
-        average_loss = total_loss / max(steps, 1)
+        average_loss = total_loss / steps
 
         print(
             f"Epoch {epoch + 1}/{EPOCHS} "
-            f"Loss: {average_loss:.4f}"
+            f"| Loss: {average_loss:.4f}"
         )
 
         save_checkpoint(
@@ -244,7 +270,9 @@ def main():
 
     tokenizer.save(TOKENIZER_FILE)
 
-    print("Training completed!")
+    print("================================")
+    print("TRAINING COMPLETED")
+    print("================================")
 
 
 if __name__ == "__main__":
